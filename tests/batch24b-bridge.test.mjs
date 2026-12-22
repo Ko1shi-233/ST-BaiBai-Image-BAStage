@@ -12,7 +12,7 @@ const at = {chatId:'chat',messageId:0,swipeId:0};
 const stale = {code:'stale_ref'};
 const fields = {tag:'river',nl:'a river',negative:'fog',characters:[{name:'A',tag:'hat',nl:'a hat'}],size:'landscape'};
 const clone = x => JSON.parse(JSON.stringify(x));
-function fixture(message) {
+function fixture(message,real = false) {
   const text = 'First.\r\n\r\nSecond.';
   const msg = message ?? {mes:text,swipes:[text,'Other'],swipe_id:0,swipe_info:[{extra:{other:true}},{extra:{x:2}}],extra:{keep:1}};
   const saved = [], events = [], removed = [], calls = [], warnings = [], hostEvents = [], progress = [];
@@ -23,7 +23,7 @@ function fixture(message) {
   const output = () => ({result:{revoke(){revoked++;}},meta:{model:'test'}});
   const world = vm.createContext({console:{log(){},debug(){},warn(...args){warnings.push(args);},error:console.error},
     $:()=>{},queueMicrotask,CustomEvent:globalThis.CustomEvent ?? class {},window:{dispatchEvent:()=>true,SillyTavern:{getContext:()=>ctx}},navigator:{userAgent:'test'},setTimeout,clearTimeout,
-    URL,AbortController,DOMException,structuredClone,TextEncoder,btoa,clearInterval,setInterval,
+    URL,URLSearchParams,AbortController,DOMException,structuredClone,TextEncoder,btoa,clearInterval,setInterval,
     toastr:{success(){},warning(){},error(...args){warnings.push(args);}}});
   script.runInContext(world);
   world.document = {querySelector:()=>null,getElementById:()=>null};
@@ -35,7 +35,8 @@ function fixture(message) {
     return {path:'/user/images/'+genId+'.png',genId,createdAt:uploads};
   };
   world.erase = async path=>removed.push(path);
-  vm.runInContext('lv=(...args)=>backend(...args);Ig=(...args)=>upload(...args);Ir=erase;RV();',world);
+  if (!real) vm.runInContext('lv=(...args)=>backend(...args)',world);
+  vm.runInContext('Ig=(...args)=>upload(...args);Ir=erase;RV();',world);
   const native = vm.runInContext('({bridge:baFloor,editor:kD,card:tV,cancel:dd,key:Zg})',world);
   const api=world.BAStageBaiBai, off=api.subscribeFloor(e=>events.push(e));
   const ensure=(paragraph=1,provided=fields)=>api.ensurePlaceholder({...at,paragraph,fields:provided});
@@ -53,7 +54,7 @@ function fixture(message) {
 
 test('version and both public APIs load from the release bundle',async()=>{
   const {api,world,ctx}=fixture(), upstream=world.STBaiBaiImage;
-  assert.equal(manifest.version,'0.3.10-bastage.2');
+  assert.equal(manifest.version,'0.3.10-bastage.3');
   assert.equal(manifest.js,'dist/index.js?ver='+manifest.version);
   assert.equal(upstream.pluginVersion,manifest.version);
   assert.equal(upstream.apiVersion,1);
@@ -276,4 +277,126 @@ test('an upload aborted before metadata commit is discarded, leaving the previou
   assert.equal(f.floor().slots[0].history.length,1);
   assert.deepEqual(f.removed,['/user/images/g2.png']);
   assert.equal(f.events.at(-1).type,'cancel');
+});
+
+// Keep the actual admission gate, payload builder, dispatch, retry loop and
+// history functions in these tests. Only the network and zip decoder are fake.
+function liveFixture() {
+  const f=fixture(undefined,true);
+  f.world.console.info=()=>{};
+  f.ctx.eventSource.on=()=>{};
+  f.ctx.eventSource.off=()=>{};
+  f.run=code=>vm.runInContext(code,f.world);
+  f.run('y.defaultBackend="nai";y.nai.endpoints=[Sa("fixture")];kc=()=>0;h_=()=>({base64:"AA==",filename:"a.png"})');
+  f.active=()=>clone(f.api.getActiveRequests());
+  f.response=()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(0)});
+  f.world.fetch=async()=>f.response();
+  f.publicImage=(options={})=>f.world.STBaiBaiImage.generate({prompt:'river',save:false,seed:1},options);
+  return f;
+}
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('native and public images begin after admission, finish before upload, and survive history clear',async()=>{
+  const f=liveFixture(), events=[], gates=[Promise.withResolvers(),Promise.withResolvers()];
+  const off=f.api.subscribeActiveRequests(rows=>events.push(clone(rows)));
+  const upload=Promise.withResolvers(), save=f.world.upload;
+  f.world.upload=async(...args)=>{await upload.promise;return save(...args);};
+  let sent=0;
+  f.world.fetch=()=>gates[sent++].promise;
+  const slot=await f.ensure();assert.deepEqual(events,[]);
+  const task=f.native.bridge.drawCard(f.props());
+  const next=f.publicImage({scope:{...at,slotSeq:1,promptHash:'second'}});
+  await flush();assert.equal(sent,1);
+  const [first]=f.active();assert.ok(Number.isFinite(first.startedAt));
+  assert.deepEqual(f.active(),[{requestId:first.requestId,kind:'image',startedAt:first.startedAt,...at,
+    slotSeq:0,promptHash:slot.slot.promptHash}]);
+  f.api.getActiveRequests()[0].messageId=123;
+  f.run('Bf()');assert.deepEqual(f.active(),[first]);
+  gates[0].resolve(f.response());await flush();
+  assert.equal(sent,2);const [second]=f.active();assert.equal(second.promptHash,'second');
+  assert.notEqual(second.requestId,first.requestId);assert.equal(second.slotSeq,1);
+  gates[1].resolve(f.response());await next;
+  assert.deepEqual(f.active(),[]);assert.equal(f.uploads(),0);
+  upload.resolve();await task;assert.equal(f.uploads(),1);
+  assert.deepEqual(events,[[first],[],[second],[]]);off();off();
+  f.world.fetch=async()=>f.response();
+  await f.publicImage();assert.equal(events.length,4);
+});
+
+test('queued cancellation has no event, in-flight abort is immediate even when fetch ignores it',async()=>{
+  const f=liveFixture(), gate=Promise.withResolvers(), events=[];
+  const slot=await f.ensure(),ctrl=new AbortController(),queued=new AbortController();
+  f.api.subscribeActiveRequests(rows=>events.push(rows.length));
+  f.world.fetch=()=>gate.promise;
+  const task=f.api.generateSlot(slot.ref,{signal:ctrl.signal});await flush();
+  const waiting=f.publicImage({signal:queued.signal});queued.abort();await assert.rejects(waiting);
+  assert.deepEqual(events,[1]);ctrl.abort();assert.deepEqual(events,[1,0]);
+  gate.resolve(f.response());await assert.rejects(task,{name:'AbortError'});
+  assert.deepEqual(events,[1,0]);assert.equal(f.uploads(),0);
+});
+
+test('invalid configuration and a rejected request create no phantom jobs; retry backoff is idle',async()=>{
+  const f=liveFixture(), events=[], delay=Promise.withResolvers();
+  f.api.subscribeActiveRequests(rows=>events.push(clone(rows)));
+  await assert.rejects(f.world.STBaiBaiImage.generate({prompt:''}));assert.deepEqual(events,[]);
+  f.world.pause=()=>delay.promise;f.run('db=pause');
+  let count=0;
+  f.world.fetch=async()=>{if (!count++) throw f.run('new TypeError("offline")');throw Error('backend failed');};
+  const task=f.publicImage();await flush();assert.equal(count,1);assert.deepEqual(f.active(),[]);
+  delay.resolve();await assert.rejects(task,/backend failed/);assert.deepEqual(f.active(),[]);
+  assert.deepEqual(events.map(a=>a.length),[1,0,1,0]);
+  assert.equal(events[0][0].messageId,null);assert.notEqual(events[0][0].requestId,events[2][0].requestId);
+});
+
+test('native selection, automatic TAG and slot rewrites are scoped at LLM dispatch and cancelled immediately',async()=>{
+  const f=liveFixture(), slot=await f.ensure();
+  f.run('y.enabled=true;y.autoTag.enabled=true;y.autoTag.retryCount=0;ju=()=>null;Lg=()=>({mode:"independent"});mR=async()=>[{role:"user",content:"request"}]');
+  const events=[];f.api.subscribeActiveRequests(rows=>events.push(clone(rows)));
+  for (const [code,kind] of [['Sl(0,{replace:true})','tag'],['ZR(0,{lines:[xl(Oe().chat[0].mes,[]).segments[0].sourceLine]})','tag'],['eL(0,0)','llm']]) {
+    const gate=Promise.withResolvers();f.ctx.generateRaw=()=>gate.promise;
+    const task=f.run(code);await flush();const [row]=f.active();
+    assert.equal(row?.kind,kind,code+' '+JSON.stringify(f.warnings));
+    assert.deepEqual(f.active(),[{...at,kind,requestId:row.requestId,startedAt:row.startedAt,
+      slotSeq:kind==='llm'?0:null,promptHash:kind==='llm'?slot.slot.promptHash:null}]);
+    f.run('nv(0)');assert.deepEqual(f.active(),[]);gate.resolve('ignored');await task;
+  }
+  assert.deepEqual(events.map(rows=>rows.length),[1,0,1,0,1,0]);
+});
+
+test('main, secondary and preset LLMs release on reject, completion, abort or cleanup',async()=>{
+  const f=liveFixture(), result=Promise.withResolvers(), events=[];
+  f.api.subscribeActiveRequests(rows=>{if(rows.length) rows[0].kind='modified';throw Error('listener');});
+  f.api.subscribeActiveRequests(rows=>events.push(clone(rows)));
+  f.ctx.generateRaw=()=>result.promise;
+  f.ctx.getRequestHeaders=()=>({});
+  f.world.fetch=async()=>({ok:true,json:async()=>({choices:[{message:{content:'ok'}}]})});
+  const main=f.run('Zu([{role:"user",content:"main"}])');
+  const channel=f.run('Qu({url:"https://test.invalid",model:"test"},[{role:"user",content:"secondary"}])');
+  assert.deepEqual(f.active().map(row=>row.kind),['llm','llm']);
+  f.run('Bf()');assert.equal(await channel,'ok');assert.equal(f.active().length,1);
+  result.reject(Error('no response'));await assert.rejects(main,/no response/);assert.deepEqual(f.active(),[]);
+  const preset=Promise.withResolvers();f.world.TavernHelper={generate:()=>preset.promise};
+  const task=f.run('$x("preset")');assert.equal(f.active().length,1);
+  f.run('DR()');assert.deepEqual(f.active(),[]);preset.resolve('answer');await task;
+  assert.deepEqual(events.map(rows=>rows.length),[1,2,1,0,1,0]);
+  assert.ok(f.warnings.some(args=>String(args[0]).includes('listener')));
+});
+
+test('ComfyUI confirmed remote queue suspends the clock until the workflow starts',async()=>{
+  const f=liveFixture(), rows=[], pending=Promise.withResolvers(), running=Promise.withResolvers();
+  f.api.subscribeActiveRequests(value=>rows.push(clone(value)));
+  f.run('y.defaultBackend="comfyui";pd=()=>({configured:true,backend:"comfyui",model:"test"});Ic=()=>({url:"https://test.invalid",mode:"custom"});N0=()=>({});L0=()=>waitForPoll()');
+  let polls=0;
+  f.world.waitForPoll=()=>++polls===1?pending.promise:running.promise;
+  f.world.fetch=async url=>{
+    if(url.endsWith('/prompt'))return {ok:true,json:async()=>({prompt_id:'p'})};
+    if(url.endsWith('/queue'))return {ok:true,json:async()=>({queue_running:polls?[[1,'p']]:[],queue_pending:polls?[]:[[1,'p']]})};
+    if(url.endsWith('/history/p'))return {ok:true,json:async()=>polls<2?{}:{p:{outputs:{1:{images:[{filename:'done.png'}]}}}}};
+    if(url.includes('/view?'))return {ok:true,blob:async()=>new Blob(['image'],{type:'image/png'})};
+    if(url.startsWith('blob:'))return {ok:true,blob:async()=>new Blob(['image'])};
+    throw Error(url);
+  };
+  const task=f.publicImage({scope:at});await flush();assert.equal(polls,1);assert.deepEqual(f.active(),[]);
+  pending.resolve();await flush();assert.equal(f.active().length,1);running.resolve();await task;
+  assert.deepEqual(rows.map(r=>r.length),[1,0,1,0]);assert.equal(rows[0][0].requestId,rows[2][0].requestId);
 });

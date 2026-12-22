@@ -1,4 +1,4 @@
-# 柏宝绘 · BA-Stage 联动版 0.3.10-bastage.2
+# 柏宝绘 · BA-Stage 联动版 0.3.10-bastage.3
 
 基于 [baibai-git/ST-BaiBai-Image](https://github.com/baibai-git/ST-BaiBai-Image) v0.3.10（65350fa，作者：柏柏）的 BA-Stage 联动二改版。
 
@@ -18,6 +18,12 @@
 - `globalThis.BAStageBaiBai.upsertChatCharacter(char)`：将缺少的角色写入当前聊天元数据并刷新列表，保留已建档的同名角色，不新增或改写主聊天楼层。
 
 保留上游 STBaiBaiImage 接口及最低客户端版本要求（1.12.13）。如需更新，请使用本联动仓，直接覆盖原版文件会丢失桥接。
+
+## 实时请求（0.3.10-bastage.3）
+
+- BAStageBaiBai.getActiveRequests() 同步返回正在请求后端的快照数组。每项包含 requestId、kind（llm / tag / image）、startedAt（毫秒时间戳）、chatId、messageId、swipeId、slotSeq、promptHash。没有关联的字段为 null，未定位楼层的请求不应用于楼层计时。
+- BAStageBaiBai.subscribeActiveRequests(listener) 在变化时传入完整快照，返回取消订阅函数。初始值用 getActiveRequests() 读取。清空请求历史不影响实时请求。等待并发、重试等待、已知远端排队、占位符扫描和落盘不计时。
+- STBaiBaiImage.generate 的第二个参数可传 scope: {chatId, messageId, swipeId, slotSeq, promptHash} 明确关联楼层；不传时不推测消息。
 
 ## 楼层接口 v1（0.3.10-bastage.2）
 
