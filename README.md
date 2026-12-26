@@ -1,4 +1,4 @@
-# 柏宝绘 · BA-Stage 联动版 0.3.9-bastage.1
+# 柏宝绘 · BA-Stage 联动版 0.3.9-bastage.3
 
 基于 [baibai-git/ST-BaiBai-Image](https://github.com/baibai-git/ST-BaiBai-Image) v0.3.9（b327ba2，作者：柏柏）的 BA-Stage 联动二改版。
 
@@ -14,7 +14,7 @@
 
 ## 联动接口
 
-- `globalThis.BAStageBaiBai.openPromptEditor(draft)`：打开原生提示词编辑器。应用时返回草稿和 `regenerate`，取消返回 `null`。AI 重写需调用方提供回调。
+- `globalThis.BAStageBaiBai.openPromptEditor(draft)`：打开原生提示词编辑器。应用时返回草稿和 `regenerate`，取消返回 `null`。AI 重写使用柏宝绘的提示词渠道，独立草稿不写入聊天楼层。
 - `globalThis.BAStageBaiBai.upsertChatCharacter(char)`：将缺少的角色写入当前聊天元数据并刷新列表，保留已建档的同名角色，不新增或改写主聊天楼层。
 
 保留上游 STBaiBaiImage 接口及最低客户端版本要求（1.12.13）。如需更新，请使用本联动仓，直接覆盖原版文件会丢失桥接。

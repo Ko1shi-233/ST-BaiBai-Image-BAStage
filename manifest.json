@@ -3,9 +3,9 @@
   "loading_order": 100,
   "requires": [],
   "optional": [],
-  "js": "dist/index.js?ver=0.3.9-bastage.1",
+  "js": "dist/index.js?ver=0.3.9-bastage.3",
   "author": "柏柏",
-  "version": "0.3.9-bastage.1",
+  "version": "0.3.9-bastage.3",
   "homePage": "https://github.com/Ko1shi-233/ST-BaiBai-Image-BAStage",
   "auto_update": false,
   "minimum_client_version": "1.12.13"
