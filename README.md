@@ -1,6 +1,12 @@
-# 柏宝绘 · BA-Stage 联动版 0.3.10-bastage.3
+# 柏宝绘 · BA-Stage 联动版 0.3.10-bastage.4
 
 基于 [baibai-git/ST-BaiBai-Image](https://github.com/baibai-git/ST-BaiBai-Image) v0.3.10（65350fa，作者：柏柏）的 BA-Stage 联动二改版。
+
+## MomoTalk 照片（0.3.10-bastage.4）
+
+- 新卡可按当前聊天补建缺失的角色档，只把确认的单一身份写入 fandom 栏。旧卡仍可传入平面标签。
+- 照片沿用当前出图方案可共享的打标要求。手机自拍构图说明单独传递。仅保存不发请求，重绘只请求出图，点击 AI 重写才会发起一次打标请求。
+- 主线发布后，TT 已使用 mmt-selfie 测试分支的用户请切回 main，更新并刷新。一直使用 main 的用户直接更新并刷新即可。
 
 ## TT 一键安装
 
@@ -14,8 +20,11 @@
 
 ## 联动接口
 
-- `globalThis.BAStageBaiBai.openPromptEditor(draft)`：打开原生提示词编辑器。应用时返回草稿和 `regenerate`，取消返回 `null`。AI 重写需调用方提供回调。
+- `globalThis.BAStageBaiBai.openPromptEditor(draft)`：打开原生提示词编辑器。应用时返回草稿和 `regenerate`，取消返回 `null`。AI 重写默认使用柏宝绘的提示词渠道，也可沿用调用方传入的回调。
 - `globalThis.BAStageBaiBai.upsertChatCharacter(char)`：将缺少的角色写入当前聊天元数据并刷新列表，保留已建档的同名角色，不新增或改写主聊天楼层。
+
+- characterFieldsVersion 为 1 时，可用 upsertChatCharacter(char, {live, signal}) 异步补档。char 含 name、fields.fandom 和空字符串 raw、nl，live 用于校验当前会话。已有或冲突的档案不会被覆盖。
+- photoRulesVersion 为 1 时，getPhotoRules() 同步返回只读规则快照或 null。momoSelfieFraming 单独提供，调用方仅在 MomoTalk 照片任务中使用一次。
 
 保留上游 STBaiBaiImage 接口及最低客户端版本要求（1.12.13）。如需更新，请使用本联动仓，直接覆盖原版文件会丢失桥接。
 
